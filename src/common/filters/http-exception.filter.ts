@@ -1,13 +1,9 @@
-import {
-  Catch,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from '@nestjs/common';
+import { Catch, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import type { ArgumentsHost, ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 
 import type { ErrorResponseBody, RequestWithCorrelationId } from '@/common/types/http.types';
+import { getErrorMessage, getErrorStack } from '@/common/utils/error.util';
 import {
   readHttpExceptionCode,
   readHttpExceptionMessage,
@@ -22,9 +18,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = context.getRequest<RequestWithCorrelationId>();
     const response = context.getResponse<Response>();
     const statusCode =
-      exception instanceof HttpException
-        ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+      exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
     const body: ErrorResponseBody = {
       code: readHttpExceptionCode(exception, statusCode),
       correlationId: request.correlationId,
@@ -35,7 +29,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
     };
 
     if (statusCode >= 500) {
-      this.logger.error({ correlationId: request.correlationId, exception });
+      this.logger.error(
+        `HTTP request failed: ${getErrorMessage(exception)}; correlationId=${request.correlationId}; path=${request.originalUrl}`,
+        getErrorStack(exception),
+      );
     }
 
     response.status(statusCode).json(body);

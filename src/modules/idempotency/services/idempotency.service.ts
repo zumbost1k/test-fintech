@@ -1,8 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  InternalServerErrorException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
 
 import { SAFE_IDENTIFIER_PATTERN } from '@/common/constants/validation.constants';
 import { toJsonObject } from '@/common/utils/json.util';
@@ -12,6 +8,7 @@ import type {
   CompleteIdempotencyCommand,
   IdempotencyClaim,
   IdempotencyClaimCommand,
+  IdempotencyUpdateResultRow,
 } from '@/modules/idempotency/types/idempotency.types';
 
 @Injectable()
@@ -76,14 +73,32 @@ export class IdempotencyService {
   }
 
   async complete<TResponse>(command: CompleteIdempotencyCommand<TResponse>): Promise<void> {
-    const repository = command.manager.getRepository(IdempotencyRecordEntity);
-    const record = await repository.findOneByOrFail({
-      key: command.key,
-      operation: command.operation,
-    });
-    record.responseBody = toJsonObject(command.response);
-    record.responseStatus = command.statusCode;
-    record.status = IdempotencyStatus.Completed;
-    await repository.save(record);
+    const [result] = await command.manager.query<IdempotencyUpdateResultRow[]>(
+      `
+        WITH updated AS (
+          UPDATE idempotency_records
+          SET response_body = $1::jsonb,
+              response_status = $2,
+              status = $3,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE idempotency_key = $4
+            AND operation = $5
+          RETURNING 1
+        )
+        SELECT COUNT(*)::integer AS affected
+        FROM updated
+      `,
+      [
+        JSON.stringify(toJsonObject(command.response)),
+        command.statusCode,
+        IdempotencyStatus.Completed,
+        command.key,
+        command.operation,
+      ],
+    );
+
+    if (result?.affected !== 1) {
+      throw new InternalServerErrorException('Idempotency record disappeared before completion');
+    }
   }
 }

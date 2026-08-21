@@ -3,8 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { Kafka, Partitioners } from 'kafkajs';
 import type { Admin, Consumer, Producer } from 'kafkajs';
 
+import { getErrorMessage, getErrorStack } from '@/common/utils/error.util';
 import type { AppEnvironment } from '@/config/environment.types';
-import type { KafkaSendCommand } from './types/kafka.types';
+import type { KafkaSendBatchCommand, KafkaSendCommand } from './types/kafka.types';
 
 @Injectable()
 export class KafkaConnectionService implements OnModuleInit, OnModuleDestroy {
@@ -39,14 +40,26 @@ export class KafkaConnectionService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    await this.ensureTopics();
-    await this.producer.connect();
-    this.producerReady = true;
+    try {
+      await this.ensureTopics();
+      await this.producer.connect();
+      this.producerReady = true;
+    } catch (error: unknown) {
+      this.logger.error(`Kafka startup failed: ${getErrorMessage(error)}`, getErrorStack(error));
+      throw error;
+    }
   }
 
   async onModuleDestroy(): Promise<void> {
-    if (this.producerReady) {
+    if (!this.producerReady) {
+      return;
+    }
+
+    try {
       await this.producer.disconnect();
+    } catch (error: unknown) {
+      this.logger.error(`Kafka shutdown failed: ${getErrorMessage(error)}`, getErrorStack(error));
+    } finally {
       this.producerReady = false;
     }
   }
@@ -64,13 +77,23 @@ export class KafkaConnectionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async send(command: KafkaSendCommand): Promise<void> {
+    await this.sendBatch({
+      messages: [{ key: command.key, value: command.value }],
+      topic: command.topic,
+    });
+  }
+
+  async sendBatch(command: KafkaSendBatchCommand): Promise<void> {
     if (!this.producerReady) {
       throw new Error('Kafka producer is not ready');
     }
 
     await this.producer.send({
       topic: command.topic,
-      messages: [{ key: command.key, value: JSON.stringify(command.value) }],
+      messages: command.messages.map((message) => ({
+        key: message.key,
+        value: JSON.stringify(message.value),
+      })),
     });
   }
 

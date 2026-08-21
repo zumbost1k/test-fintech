@@ -23,3 +23,7 @@ export interface CompleteIdempotencyCommand<TResponse> {
   readonly response: TResponse;
   readonly statusCode: number;
 }
+
+export interface IdempotencyUpdateResultRow {
+  readonly affected: number;
+}

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 
 import type { JsonObject } from '@/common/types/json.types';
+import { getErrorMessage, getErrorStack } from '@/common/utils/error.util';
 import type { AppEnvironment } from '@/config/environment.types';
 import { OutboxEventEntity } from '@/infrastructure/database/entities';
 import { KafkaConnectionService } from '@/infrastructure/kafka/kafka-connection.service';
@@ -51,7 +52,10 @@ export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.publishBatch();
     } catch (error: unknown) {
-      this.logger.error(`Outbox publishing failed: ${String(error)}`);
+      this.logger.error(
+        `Outbox publishing failed: ${getErrorMessage(error)}`,
+        getErrorStack(error),
+      );
     } finally {
       this.running = false;
     }
@@ -69,19 +73,38 @@ export class OutboxPublisherService implements OnModuleInit, OnModuleDestroy {
         .limit(OUTBOX_BATCH_SIZE)
         .getMany();
 
-      for (const event of events) {
-        const envelope: JsonObject = {
-          eventId: event.id,
-          eventType: event.eventType,
-          aggregateId: event.aggregateId,
-          occurredAt: event.createdAt.toISOString(),
-          payload: event.payload,
-        };
-        await this.kafka.send({ key: event.aggregateId, topic: this.topic, value: envelope });
-        event.attempts += 1;
-        event.publishedAt = new Date();
-        await repository.save(event);
+      if (events.length === 0) {
+        return;
+      }
+
+      await this.kafka.sendBatch({
+        messages: events.map((event) => ({
+          key: event.aggregateId,
+          value: this.toEnvelope(event),
+        })),
+        topic: this.topic,
+      });
+
+      const update = await repository
+        .createQueryBuilder()
+        .update(OutboxEventEntity)
+        .set({ attempts: () => '"attempts" + 1', publishedAt: new Date() })
+        .whereInIds(events.map((event) => event.id))
+        .execute();
+
+      if (update.affected !== events.length) {
+        throw new Error('Outbox batch update did not affect every published event');
       }
     });
+  }
+
+  private toEnvelope(event: OutboxEventEntity): JsonObject {
+    return {
+      eventId: event.id,
+      eventType: event.eventType,
+      aggregateId: event.aggregateId,
+      occurredAt: event.createdAt.toISOString(),
+      payload: event.payload,
+    };
   }
 }

@@ -1,17 +1,15 @@
-import {
-  HttpException,
-  Injectable,
-  Logger,
-  OnModuleDestroy,
-  OnModuleInit,
-} from '@nestjs/common';
+import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Consumer, EachMessagePayload } from 'kafkajs';
+import type { Consumer } from 'kafkajs';
 
 import type { JsonObject } from '@/common/types/json.types';
+import { getErrorMessage, getErrorStack } from '@/common/utils/error.util';
 import type { AppEnvironment } from '@/config/environment.types';
 import { KafkaConnectionService } from '@/infrastructure/kafka/kafka-connection.service';
-import type { KafkaMessageMetadata } from '@/infrastructure/kafka/types/kafka.types';
+import type {
+  KafkaMessageMetadata,
+  KafkaMessagePayload,
+} from '@/infrastructure/kafka/types/kafka.types';
 import { MetricsService } from '@/modules/metrics/metrics.service';
 import { ReconciliationService } from '@/modules/reconciliation/services/reconciliation.service';
 import { isTreasuryCapacitySnapshot } from '@/modules/reconciliation/types/treasury-message.guard';
@@ -40,22 +38,28 @@ export class TreasuryConsumerService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
-    this.consumer = this.kafka.createConsumer(this.groupId);
-    await this.consumer.connect();
-    await this.consumer.subscribe({ topic: this.topic, fromBeginning: false });
-    await this.consumer.run({
-      eachMessage: (payload) => this.processMessage(payload),
-    });
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    if (this.consumer !== null) {
-      await this.consumer.disconnect();
-      this.consumer = null;
+    try {
+      this.consumer = this.kafka.createConsumer(this.groupId);
+      await this.consumer.connect();
+      await this.consumer.subscribe({ topic: this.topic, fromBeginning: false });
+      await this.consumer.run({
+        eachMessage: (payload: KafkaMessagePayload): Promise<void> => this.processMessage(payload),
+      });
+    } catch (error: unknown) {
+      this.logger.error(
+        `Treasury consumer startup failed: ${getErrorMessage(error)}`,
+        getErrorStack(error),
+      );
+      await this.disconnectConsumer();
+      throw error;
     }
   }
 
-  private async processMessage(payload: EachMessagePayload): Promise<void> {
+  async onModuleDestroy(): Promise<void> {
+    await this.disconnectConsumer();
+  }
+
+  private async processMessage(payload: KafkaMessagePayload): Promise<void> {
     const rawPayload = payload.message.value?.toString('utf8') ?? '';
     const key = payload.message.key?.toString('utf8') ?? 'unknown';
     const metadata: KafkaMessageMetadata = {
@@ -79,8 +83,28 @@ export class TreasuryConsumerService implements OnModuleInit, OnModuleDestroy {
         return;
       }
 
-      this.logger.error(`Retryable treasury message failure: ${String(error)}`);
+      this.logger.error(
+        `Retryable treasury message failure: ${getErrorMessage(error)}`,
+        getErrorStack(error),
+      );
       throw error;
+    }
+  }
+
+  private async disconnectConsumer(): Promise<void> {
+    if (this.consumer === null) {
+      return;
+    }
+
+    try {
+      await this.consumer.disconnect();
+    } catch (error: unknown) {
+      this.logger.error(
+        `Treasury consumer shutdown failed: ${getErrorMessage(error)}`,
+        getErrorStack(error),
+      );
+    } finally {
+      this.consumer = null;
     }
   }
 
@@ -90,15 +114,23 @@ export class TreasuryConsumerService implements OnModuleInit, OnModuleDestroy {
     source: KafkaMessageMetadata,
     error: string,
   ): Promise<void> {
-    const value: JsonObject = {
-      error,
-      originalPayload,
-      sourceTopic: source.topic,
-      sourcePartition: source.partition,
-      sourceOffset: source.offset.toString(),
-      failedAt: new Date().toISOString(),
-    };
-    await this.kafka.send({ key, topic: this.dlqTopic, value });
-    this.metrics.recordDlqMessage();
+    try {
+      const value: JsonObject = {
+        error,
+        originalPayload,
+        sourceTopic: source.topic,
+        sourcePartition: source.partition,
+        sourceOffset: source.offset.toString(),
+        failedAt: new Date().toISOString(),
+      };
+      await this.kafka.send({ key, topic: this.dlqTopic, value });
+      this.metrics.recordDlqMessage();
+    } catch (sendError: unknown) {
+      this.logger.error(
+        `Treasury DLQ publishing failed: ${getErrorMessage(sendError)}`,
+        getErrorStack(sendError),
+      );
+      throw sendError;
+    }
   }
 }

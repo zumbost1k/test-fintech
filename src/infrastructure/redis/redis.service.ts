@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
+import { getErrorMessage, getErrorStack } from '@/common/utils/error.util';
 import type { AppEnvironment } from '@/config/environment.types';
 import { RATE_LIMIT_SCRIPT } from './redis.constants';
 import type { RateLimitCounter } from './redis.types';
@@ -38,13 +39,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       await this.client.connect();
       this.ready = true;
     } catch (error: unknown) {
-      this.logger.warn(`Redis startup failed; rate limiting will fail open: ${String(error)}`);
+      this.logger.warn(
+        `Redis startup failed; rate limiting will fail open: ${getErrorMessage(error)}`,
+        getErrorStack(error),
+      );
     }
   }
 
   onModuleDestroy(): void {
     if (this.client !== null) {
-      this.client.disconnect();
+      try {
+        this.client.disconnect();
+      } catch (error: unknown) {
+        this.logger.warn(`Redis shutdown failed: ${getErrorMessage(error)}`, getErrorStack(error));
+      }
     }
   }
 
@@ -81,7 +89,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       return { count: result[0], ttlSeconds: result[1] };
     } catch (error: unknown) {
       this.ready = false;
-      this.logger.warn(`Redis rate-limit request failed open: ${String(error)}`);
+      this.logger.warn(
+        `Redis rate-limit request failed open: ${getErrorMessage(error)}`,
+        getErrorStack(error),
+      );
       return null;
     }
   }
