@@ -380,5 +380,3 @@ KafkaJS. The complete contract is available in
 - Security headers are configured through Helmet.
 - Operational endpoints `/health/live`, `/health/ready`, and `/metrics` are intentionally
   unauthenticated for orchestration and must be network-restricted outside local development.
-#   t e s t - f i n t e c h  
- 
