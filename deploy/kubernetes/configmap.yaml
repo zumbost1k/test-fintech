@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: capacity-service-config
+data:
+  NODE_ENV: production
+  PORT: '3000'
+  DEFAULT_PROGRAM_ID: 11111111-1111-4111-8111-111111111111
+  JWT_ISSUER: capacity-service
+  JWT_AUDIENCE: capacity-api
+  LOCAL_UI_DEV_AUTH: 'false'
+  KAFKA_ENABLED: 'true'
+  KAFKA_BROKERS: kafka:9092
+  KAFKA_CLIENT_ID: program-capacity-service
+  KAFKA_GROUP_ID: program-capacity-service-v1
+  KAFKA_TREASURY_TOPIC: treasury.program-capacity.v1
+  KAFKA_DLQ_TOPIC: treasury.program-capacity.dlq.v1
+  KAFKA_OUTBOX_TOPIC: capacity.domain-events.v1
+  REDIS_ENABLED: 'true'
+  RATE_LIMIT_MAX: '120'
+  RATE_LIMIT_WINDOW_SECONDS: '60'
+  OUTBOX_POLL_INTERVAL_MS: '1000'

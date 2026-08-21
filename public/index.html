@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Local console for financing program capacity and invoice reservations"
+    />
+    <title>Capacity Console</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Capacity Console home">
+          <span class="brand__mark" aria-hidden="true">C</span>
+          <span>
+            <strong>Capacity Console</strong>
+            <small>Financing operations</small>
+          </span>
+        </a>
+
+        <div class="session">
+          <span id="auth-status" class="status status--offline" data-state="offline">
+            Sign-in required
+          </span>
+          <button id="local-login" class="button button--quiet" type="button">
+            Local sign-in
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero" aria-labelledby="page-title">
+          <div>
+            <p class="eyebrow">PROGRAM CAPACITY</p>
+            <h1 id="page-title">Invoice reservation management</h1>
+            <p class="hero__copy">
+              Check available capacity, reserve invoice amounts and release them after repayment.
+            </p>
+          </div>
+
+          <form id="auth-form" class="token-form">
+            <label for="access-token">Production JWT</label>
+            <div class="input-action">
+              <input
+                id="access-token"
+                name="accessToken"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Paste a token when required"
+              />
+              <button class="button button--secondary" type="submit">Apply</button>
+            </div>
+            <small>For local Docker Compose, use the Local sign-in button above.</small>
+          </form>
+        </section>
+
+        <section class="panel capacity-panel" aria-labelledby="capacity-heading">
+          <div class="panel__header">
+            <div>
+              <p class="eyebrow">LIVE BALANCE</p>
+              <h2 id="capacity-heading">Available capacity</h2>
+            </div>
+            <span id="capacity-currency" class="currency-badge">USD</span>
+          </div>
+
+          <div class="program-control">
+            <label for="program-id">Financing program ID</label>
+            <div class="input-action">
+              <input
+                id="program-id"
+                name="programId"
+                type="text"
+                placeholder="Loaded from runtime configuration"
+                pattern="[0-9a-fA-F-]{36}"
+                required
+                spellcheck="false"
+              />
+              <button id="refresh-capacity" class="button button--secondary" type="button">
+                Refresh
+              </button>
+            </div>
+          </div>
+
+          <div class="stats" aria-live="polite">
+            <article class="stat">
+              <span>Total limit</span>
+              <strong id="total-limit">—</strong>
+            </article>
+            <article class="stat stat--reserved">
+              <span>Reserved</span>
+              <strong id="reserved-amount">—</strong>
+            </article>
+            <article class="stat stat--available">
+              <span>Available</span>
+              <strong id="available-amount">—</strong>
+            </article>
+          </div>
+          <p id="capacity-meta" class="capacity-meta">Waiting for data…</p>
+        </section>
+
+        <div class="operations-grid">
+          <section class="panel operation" aria-labelledby="reserve-heading">
+            <div class="panel__header">
+              <div>
+                <p class="eyebrow">NEW RESERVATION</p>
+                <h2 id="reserve-heading">Add invoice</h2>
+              </div>
+              <span class="operation__number">01</span>
+            </div>
+
+            <form id="reserve-form" class="form-stack">
+              <label for="reserve-invoice-id">Invoice number</label>
+              <input
+                id="reserve-invoice-id"
+                name="invoiceId"
+                type="text"
+                minlength="1"
+                maxlength="128"
+                placeholder="invoice-2026-0001"
+                required
+              />
+
+              <div class="amount-row">
+                <div>
+                  <label for="reserve-amount">Amount</label>
+                  <input
+                    id="reserve-amount"
+                    name="amount"
+                    type="text"
+                    inputmode="decimal"
+                    pattern="[0-9]+([.][0-9]{1,2})?"
+                    placeholder="1250.45"
+                    required
+                  />
+                </div>
+                <div>
+                  <label for="reserve-currency">Currency</label>
+                  <select id="reserve-currency" name="currency" required></select>
+                </div>
+              </div>
+
+              <p class="form-hint">
+                The amount is reserved atomically using the current fixed FX rate.
+              </p>
+              <button id="reserve-submit" class="button button--primary" type="submit">
+                Create reservation
+              </button>
+            </form>
+          </section>
+
+          <section class="panel operation" aria-labelledby="release-heading">
+            <div class="panel__header">
+              <div>
+                <p class="eyebrow">REPAYMENT</p>
+                <h2 id="release-heading">Release reservation</h2>
+              </div>
+              <span class="operation__number">02</span>
+            </div>
+
+            <form id="release-form" class="form-stack">
+              <label for="release-invoice-id">Invoice number</label>
+              <input
+                id="release-invoice-id"
+                name="invoiceId"
+                type="text"
+                minlength="1"
+                maxlength="128"
+                placeholder="invoice-2026-0001"
+                required
+              />
+
+              <label for="release-amount">Repayment amount</label>
+              <input
+                id="release-amount"
+                name="amount"
+                type="text"
+                inputmode="decimal"
+                pattern="[0-9]+([.][0-9]{1,2})?"
+                placeholder="500.00"
+                required
+              />
+
+              <label class="checkbox" for="release-full">
+                <input id="release-full" name="fullRelease" type="checkbox" />
+                <span>
+                  <strong>Release the full remainder</strong>
+                  <small>No amount is required</small>
+                </span>
+              </label>
+
+              <p class="form-hint">
+                Conversion uses the FX rate stored when the reservation was created.
+              </p>
+              <button id="release-submit" class="button button--primary" type="submit">
+                Release capacity
+              </button>
+            </form>
+          </section>
+        </div>
+
+        <section class="panel activity-panel" aria-labelledby="activity-heading">
+          <div class="panel__header">
+            <div>
+              <p class="eyebrow">AUDIT PREVIEW</p>
+              <h2 id="activity-heading">Recent activity</h2>
+            </div>
+            <span class="activity-note">Current tab</span>
+          </div>
+          <p id="activity-empty" class="empty-state">
+            Reservation, release and capacity refresh results will appear here.
+          </p>
+          <ul id="activity-list" class="activity-list" aria-live="polite"></ul>
+        </section>
+      </main>
+
+      <footer>
+        <span>Program Capacity Service</span>
+        <a href="/health/ready" target="_blank" rel="noreferrer">Health</a>
+        <a href="/metrics" target="_blank" rel="noreferrer">Metrics</a>
+      </footer>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>
